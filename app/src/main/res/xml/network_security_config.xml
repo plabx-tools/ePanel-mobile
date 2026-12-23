@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS only. A panel's self-signed certificate is trusted only by its exact fingerprint from the pairing QR code
+     (see PanelClient), never by turning checks off. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

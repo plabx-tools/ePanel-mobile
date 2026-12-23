@@ -1,0 +1,50 @@
+package com.plabx.epanel.data
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelsTest {
+    private val json = """
+        {"api": 1, "time": 1798000000, "version": "0.3.0", "server": "svr22.example.com",
+         "sites": [
+           {"domain": "zeta.com", "group": "parked", "active": true, "ssl": "waiting", "subs": []},
+           {"domain": "alpha.com", "group": "active", "active": true, "ssl": "valid",
+            "subs": [{"host": "shop.alpha.com", "ssl": "expiring"}, {"host": "blog.alpha.com", "ssl": "valid"}]},
+           {"domain": "beta.com", "group": "active", "active": false, "ssl": "problem", "subs": []}
+         ]}
+    """.trimIndent()
+
+    private val list = SiteList.parse(JSONObject(json))
+
+    @Test fun parsesAndSortsLikeTheWebsitesPage() {
+        assertEquals(listOf("alpha.com", "beta.com", "zeta.com"), list.sites.map { it.domain })
+        assertEquals(listOf("blog.alpha.com", "shop.alpha.com"), list.sites[0].subs.map { it.host })
+        assertEquals("svr22.example.com", list.server)
+        assertFalse(list.sites[1].active)
+    }
+
+    @Test fun groupsAllActiveParked() {
+        assertEquals(3, list.sites.inGroup(Group.ALL).size)
+        assertEquals(listOf("alpha.com", "beta.com"), list.sites.inGroup(Group.ACTIVE).map { it.domain })
+        assertEquals(listOf("zeta.com"), list.sites.inGroup(Group.PARKED).map { it.domain })
+    }
+
+    @Test fun sslWordsAndColours() {
+        assertEquals("valid" to Health.OK, sslLabel("valid"))
+        assertEquals("expires soon" to Health.WARN, sslLabel("expiring"))
+        assertEquals(Health.BAD, sslLabel("problem").second)
+        assertEquals("waiting" to Health.WARN, sslLabel("something new"))
+        assertEquals(3, list.sites.sslNeedingAttention())   // shop.alpha.com, beta.com, zeta.com
+    }
+
+    @Test fun missingFieldsHaveSafeDefaults() {
+        val s = SiteList.parse(JSONObject("""{"sites": [{"domain": "x.com"}]}""")).sites[0]
+        assertEquals("active", s.group)
+        assertTrue(s.active)
+        assertEquals("waiting", s.ssl)
+        assertTrue(s.subs.isEmpty())
+    }
+}
