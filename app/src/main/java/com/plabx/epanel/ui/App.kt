@@ -36,6 +36,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -279,7 +280,8 @@ private fun Websites(vm: MainViewModel, server: Server, back: (() -> Unit)?, add
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    if (!shut || gid.isEmpty()) items(sites, key = { "$gid-${it.domain}" }) { SiteCard(it, list.groupName(list.groupOf(it))) }
+                    // Numbered 1, 2, 3…; in All groups each group starts again at 1, as on the Websites page.
+                    if (!shut || gid.isEmpty()) itemsIndexed(sites, key = { _, it -> "$gid-${it.domain}" }) { i, it -> SiteCard(it, list.groupName(list.groupOf(it)), i + 1) }
                 }
             }
         }
@@ -304,7 +306,7 @@ private fun siteHealth(site: Site): Health {
 
 /** One line per website; tap it for status, SSL and its subdomains. */
 @Composable
-private fun SiteCard(site: Site, groupName: String) {
+private fun SiteCard(site: Site, groupName: String, number: Int) {
     val uri = LocalUriHandler.current
     var open by rememberSaveable(site.domain) { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -312,6 +314,8 @@ private fun SiteCard(site: Site, groupName: String) {
         Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)) {
             // Collapsed: just the domain (its dot is the worst of status and SSL). Tap for status, SSL and subdomains.
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                Text("$number", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(24.dp))
+                Spacer(Modifier.width(8.dp))
                 Box(Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(siteHealth(site).color()))
                 Spacer(Modifier.width(10.dp))
                 Text(site.domain, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
