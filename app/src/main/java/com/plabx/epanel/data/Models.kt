@@ -19,7 +19,8 @@ data class Sub(val host: String, val ssl: String)
 data class SiteGroup(val id: String, val name: String)
 
 /** A website as the Websites page lists it. [group] is the id of its group; [active] is false while it is suspended. */
-data class Site(val domain: String, val group: String, val active: Boolean, val ssl: String, val subs: List<Sub>)
+/** content: true when public_html holds a real site, false when only the starting index.html, null from older panels. */
+data class Site(val domain: String, val group: String, val active: Boolean, val ssl: String, val subs: List<Sub>, val content: Boolean? = null)
 
 data class SiteList(val api: Int, val time: Long, val server: String, val version: String, val sites: List<Site>, val groups: List<SiteGroup>) {
     /** The group a website shows under: its own, or the first group if the panel no longer has it. */
@@ -30,6 +31,9 @@ data class SiteList(val api: Int, val time: Long, val server: String, val versio
 
     /** Each group with its websites, in the panel's order. Empty groups are left out. */
     fun sections(): List<Pair<SiteGroup, List<Site>>> = groups.map { it to inGroup(it.id) }.filter { it.second.isNotEmpty() }
+
+    /** Sites with something deployed (content == true) first, then the rest; each part keeps its A to Z order. */
+    fun deployedFirst(l: List<Site>): List<Site> = l.sortedBy { if (it.content == true) 0 else 1 }
 
     fun groupName(id: String): String = groups.firstOrNull { it.id == id }?.name ?: id
 
@@ -49,6 +53,7 @@ data class SiteList(val api: Int, val time: Long, val server: String, val versio
                         val u = subs.getJSONObject(j)
                         Sub(u.getString("host"), u.optString("ssl", "waiting"))
                     }.sortedBy { it.host },
+                    content = if (s.has("content")) s.optBoolean("content") else null,
                 )
             }.sortedBy { it.domain }
             // Older panels send no group list: they only have Active and Parked.

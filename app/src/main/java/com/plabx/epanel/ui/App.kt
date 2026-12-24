@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.Text
@@ -51,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -185,6 +188,10 @@ private fun summaryLine(sites: List<Site>): String {
 private fun Websites(vm: MainViewModel, server: Server, back: (() -> Unit)?, add: () -> Unit, removed: () -> Unit) {
     val l = vm.loaded[server.id]
     var group by rememberSaveable { mutableStateOf(SiteList.ALL) }
+    // Collapsed group headings in All groups (group ids).
+    var closed by rememberSaveable { mutableStateOf(listOf<String>()) }
+    // Sort: A to Z, or deployed sites (blue) first. Like the panel's Sort switch.
+    var deployedFirst by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -232,19 +239,47 @@ private fun Websites(vm: MainViewModel, server: Server, back: (() -> Unit)?, add
                         }
                     }
                 }
-                val shown = list.inGroup(group)
-                item { Text(summaryLine(shown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                val order = { l: List<Site> -> if (deployedFirst) list.deployedFirst(l) else l }
+                val shown = order(list.inGroup(group))
+                // In All groups, a heading starts each group, in the panel's order, as on the Websites page; tap one to fold it.
+                val grouped = group == SiteList.ALL && list.sections().size > 1
+                val allShut = grouped && list.sections().all { it.first.id in closed }
+                item {
+                    // One tidy toolbar: counts on the left, Sort and Collapse/Expand on the right.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        val subs = shown.sumOf { it.subs.size }
+                        Text("${shown.size} site${if (shown.size == 1) "" else "s"} · $subs sub${if (subs == 1) "" else "s"}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
+                        Box {
+                            var sortMenu by remember { mutableStateOf(false) }
+                            AssistChip(onClick = { sortMenu = true }, label = { Text(if (deployedFirst) "⇅ Deployed first" else "⇅ A to Z", maxLines = 1) })
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                DropdownMenuItem(text = { Text((if (!deployedFirst) "✓ " else "    ") + "A to Z") }, onClick = { deployedFirst = false; sortMenu = false })
+                                DropdownMenuItem(text = { Text((if (deployedFirst) "✓ " else "    ") + "Deployed first") }, onClick = { deployedFirst = true; sortMenu = false })
+                            }
+                        }
+                        if (grouped) AssistChip(onClick = { closed = if (allShut) emptyList() else list.groups.map { it.id } },
+                            label = { Text(if (allShut) "▸ Expand" else "▾ Collapse", maxLines = 1) })
+                    }
+                }
                 if (shown.isEmpty()) {
                     item { Text(if (group == SiteList.ALL || group == SiteList.AZ) "No websites." else "No websites in ${list.groupName(group)}.", Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                // In All, a heading starts each group, in the panel's order, as on the Websites page.
-                val sections = if (group == SiteList.ALL) list.sections().map { (g, s) -> g.name to s }
-                    else listOf("" to shown)
-                sections.forEach { (title, sites) ->
-                    if (title.isNotEmpty() && sections.size > 1) item(key = "h-$title") {
-                        Text("$title · ${sites.size} website${if (sites.size == 1) "" else "s"} · ${sites.sumOf { it.subs.size }.let { n -> "$n subdomain" + if (n == 1) "" else "s" }}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+                val sections = if (grouped) list.sections().map { (g, s) -> g.id to order(s) } else listOf("" to shown)
+                sections.forEach { (gid, sites) ->
+                    val shut = gid in closed
+                    if (gid.isNotEmpty()) item(key = "h-$gid") {
+                        val subs = sites.sumOf { it.subs.size }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { closed = if (shut) closed - gid else closed + gid }
+                            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp)) {
+                            Text(if (shut) "▸" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(18.dp))
+                            Text("${list.groupName(gid)} · ${sites.size} website${if (sites.size == 1) "" else "s"} · $subs subdomain${if (subs == 1) "" else "s"}",
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    items(sites, key = { "$title-${it.domain}" }) { SiteCard(it, list.groupName(list.groupOf(it))) }
+                    if (!shut || gid.isEmpty()) items(sites, key = { "$gid-${it.domain}" }) { SiteCard(it, list.groupName(list.groupOf(it))) }
                 }
             }
         }
@@ -256,6 +291,9 @@ private fun Websites(vm: MainViewModel, server: Server, back: (() -> Unit)?, add
         confirmButton = { TextButton(onClick = { confirmRemove = false; vm.removeServer(server); removed() }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } })
 }
+
+private val SiteBlue = Color(0xFF3B82F6)
+private val SiteOrange = Color(0xFFF59E0B)
 
 /** Worst of the website's state, its SSL and its subdomains' SSL: the colour of its dot. */
 private fun siteHealth(site: Site): Health {
@@ -277,12 +315,19 @@ private fun SiteCard(site: Site, groupName: String) {
                 Box(Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(siteHealth(site).color()))
                 Spacer(Modifier.width(10.dp))
                 Text(site.domain, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                site.content?.let { live ->
+                    // Blue: a website is uploaded. Orange: only the starting index.html (a placeholder).
+                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(50)).background(if (live) SiteBlue else SiteOrange)
+                        .semantics { contentDescription = if (live) "Deployed" else "Free, placeholder only" })
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(if (open) "▴" else "▾", color = muted, modifier = Modifier.padding(end = 8.dp))
             }
             if (open) {
                 HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 4.dp, end = 8.dp))
                 Detail("Status") { if (site.active) StatusText("online", Health.OK) else StatusText("suspended", Health.BAD) }
                 Detail("SSL") { SslText(site.ssl) }
+                site.content?.let { live -> Detail("Site") { Text(if (live) "deployed" else "free (placeholder only)", style = MaterialTheme.typography.bodyMedium, color = if (live) SiteBlue else SiteOrange) } }
                 Detail("Group") { Text(groupName, style = MaterialTheme.typography.bodyMedium) }
                 Detail("Website") { TextButton(onClick = { uri.openUri("https://${site.domain}") }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Visit https://${site.domain} ↗", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
                 if (site.subs.isNotEmpty()) {

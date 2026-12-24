@@ -10,8 +10,8 @@ class ModelsTest {
     private val json = """
         {"api": 1, "time": 1798000000, "version": "0.3.0", "server": "svr22.example.com",
          "sites": [
-           {"domain": "zeta.com", "group": "parked", "active": true, "ssl": "waiting", "subs": []},
-           {"domain": "alpha.com", "group": "active", "active": true, "ssl": "valid",
+           {"domain": "zeta.com", "group": "parked", "active": true, "ssl": "waiting", "subs": [], "content": false},
+           {"domain": "alpha.com", "group": "active", "active": true, "ssl": "valid", "content": true,
             "subs": [{"host": "shop.alpha.com", "ssl": "expiring"}, {"host": "blog.alpha.com", "ssl": "valid"}]},
            {"domain": "beta.com", "group": "active", "active": false, "ssl": "problem", "subs": []}
          ]}
@@ -24,6 +24,20 @@ class ModelsTest {
         assertEquals(listOf("blog.alpha.com", "shop.alpha.com"), list.sites[0].subs.map { it.host })
         assertEquals("svr22.example.com", list.server)
         assertFalse(list.sites[1].active)
+    }
+
+    @Test fun deployedFirstKeepsEachPartAtoZ() {
+        val l = SiteList.parse(JSONObject("""
+            {"sites": [{"domain": "d.com", "content": false}, {"domain": "c.com", "content": true},
+                       {"domain": "b.com"}, {"domain": "a.com", "content": true}]}
+        """.trimIndent()))
+        assertEquals(listOf("a.com", "c.com", "b.com", "d.com"), l.deployedFirst(l.inGroup(SiteList.AZ)).map { it.domain })
+    }
+
+    @Test fun siteContentDotOnlyWhenThePanelSendsIt() {
+        assertEquals(true, list.sites[0].content)   // alpha: a website is uploaded (blue)
+        assertEquals(null, list.sites[1].content)   // beta: older panel, no dot
+        assertEquals(false, list.sites[2].content)  // zeta: placeholder index.html (orange)
     }
 
     @Test fun oldPanelsWithoutAGroupListGetActiveAndParked() {
