@@ -15,10 +15,25 @@ data class Server(
 /** A subdomain: its name and SSL status. It is online when its website is. */
 data class Sub(val host: String, val ssl: String)
 
-/** A website as the Websites page lists it. [group] is "active" or "parked"; [active] is false while it is suspended. */
+/** A website group as ePanel's Websites page has it, in the panel's order. "active" is built in. */
+data class SiteGroup(val id: String, val name: String)
+
+/** A website as the Websites page lists it. [group] is the id of its group; [active] is false while it is suspended. */
 data class Site(val domain: String, val group: String, val active: Boolean, val ssl: String, val subs: List<Sub>)
 
-data class SiteList(val api: Int, val time: Long, val server: String, val version: String, val sites: List<Site>) {
+data class SiteList(val api: Int, val time: Long, val server: String, val version: String, val sites: List<Site>, val groups: List<SiteGroup>) {
+    /** The group a website shows under: its own, or the first group if the panel no longer has it. */
+    fun groupOf(s: Site): String = if (groups.any { it.id == s.group }) s.group else groups.first().id
+
+    /** Websites in one group; [ALL] and [AZ] give every website (already A to Z). */
+    fun inGroup(id: String): List<Site> = if (id == ALL || id == AZ) sites else sites.filter { groupOf(it) == id }
+
+    /** Each group with its websites, in the panel's order. Empty groups are left out. */
+    fun sections(): List<Pair<SiteGroup, List<Site>>> = groups.map { it to inGroup(it.id) }.filter { it.second.isNotEmpty() }
+
+    fun groupName(id: String): String = groups.firstOrNull { it.id == id }?.name ?: id
+
+
     companion object {
         fun parse(o: JSONObject): SiteList {
             val arr = o.optJSONArray("sites") ?: JSONArray()
@@ -36,18 +51,21 @@ data class SiteList(val api: Int, val time: Long, val server: String, val versio
                     }.sortedBy { it.host },
                 )
             }.sortedBy { it.domain }
-            return SiteList(o.optInt("api", 1), o.optLong("time"), o.optString("server"), o.optString("version"), sites)
+            // Older panels send no group list: they only have Active and Parked.
+            val ga = o.optJSONArray("groups")
+            val groups = (0 until (ga?.length() ?: 0)).mapNotNull { i ->
+                val g = ga!!.optJSONObject(i) ?: return@mapNotNull null
+                val id = g.optString("id"); if (id.isBlank()) null else SiteGroup(id, g.optString("name").ifBlank { id })
+            }.distinctBy { it.id }.ifEmpty { listOf(SiteGroup("active", "Active"), SiteGroup("parked", "Parked")) }
+            return SiteList(o.optInt("api", 1), o.optLong("time"), o.optString("server"), o.optString("version"), sites, groups)
         }
+
+        /** The "All groups" tab: every website under its group heading. The default, as on the panel. Not a group id. */
+        const val ALL = "*all"
+
+        /** The "All" tab: every website A to Z, no group headings. Not a group id (those are word characters). */
+        const val AZ = "*az"
     }
-}
-
-/** The three views of the Websites page. */
-enum class Group(val label: String) { ALL("All"), ACTIVE("Active"), PARKED("Parked") }
-
-fun List<Site>.inGroup(g: Group): List<Site> = when (g) {
-    Group.ALL -> this
-    Group.ACTIVE -> filter { it.group != "parked" }
-    Group.PARKED -> filter { it.group == "parked" }
 }
 
 enum class Health { OK, WARN, BAD, IDLE }

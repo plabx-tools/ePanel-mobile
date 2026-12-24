@@ -26,10 +26,27 @@ class ModelsTest {
         assertFalse(list.sites[1].active)
     }
 
-    @Test fun groupsAllActiveParked() {
-        assertEquals(3, list.sites.inGroup(Group.ALL).size)
-        assertEquals(listOf("alpha.com", "beta.com"), list.sites.inGroup(Group.ACTIVE).map { it.domain })
-        assertEquals(listOf("zeta.com"), list.sites.inGroup(Group.PARKED).map { it.domain })
+    @Test fun oldPanelsWithoutAGroupListGetActiveAndParked() {
+        assertEquals(listOf("active", "parked"), list.groups.map { it.id })
+        assertEquals(3, list.inGroup(SiteList.ALL).size)
+        assertEquals(listOf("alpha.com", "beta.com", "zeta.com"), list.inGroup(SiteList.AZ).map { it.domain })
+        assertEquals(listOf("alpha.com", "beta.com"), list.inGroup("active").map { it.domain })
+        assertEquals(listOf("zeta.com"), list.inGroup("parked").map { it.domain })
+    }
+
+    @Test fun customGroupsInThePanelsOrder() {
+        val l = SiteList.parse(JSONObject("""
+            {"groups": [{"id": "active", "name": "Active"}, {"id": "clients", "name": "Clients & Co"}, {"id": "empty", "name": "Empty"}],
+             "sites": [{"domain": "b.com", "group": "clients"}, {"domain": "a.com", "group": "active"},
+                       {"domain": "c.com", "group": "gone"}, {"domain": "d.com", "group": "clients"}]}
+        """.trimIndent()))
+        assertEquals(listOf("Active", "Clients & Co", "Empty"), l.groups.map { it.name })
+        assertEquals(listOf("b.com", "d.com"), l.inGroup("clients").map { it.domain })
+        // A website in a group the panel no longer has shows under the first group
+        assertEquals(listOf("a.com", "c.com"), l.inGroup("active").map { it.domain })
+        // Sections follow the panel's order and skip empty groups
+        assertEquals(listOf("active", "clients"), l.sections().map { it.first.id })
+        assertEquals("Clients & Co", l.groupName("clients"))
     }
 
     @Test fun sslWordsAndColours() {
